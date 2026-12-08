@@ -69,6 +69,25 @@ describe('mdfit convert-dir', () => {
     },
   );
 
+  it('skips directory link cycles while converting ordinary notes', () => {
+    const src = makeTree({ 'a.md': '# A', 'sub/b.md': '# B' });
+    symlinkSync(src, join(src, 'sub', 'back'), 'junction');
+    const out = makeTree({});
+    const stdout = runCli(['convert-dir', src, '-o', out, '--to', 'github']);
+    expect(stdout).toContain('2 file(s) converted');
+    expect(readFileSync(join(out, 'a.md'), 'utf8')).toContain('# A');
+    expect(readFileSync(join(out, 'sub', 'b.md'), 'utf8')).toContain('# B');
+  });
+
+  it('still converts a non-cyclic directory alias', () => {
+    const src = makeTree({ 'regular/a.md': '# A' });
+    symlinkSync(join(src, 'regular'), join(src, 'alias'), 'junction');
+    const out = makeTree({});
+    const stdout = runCli(['convert-dir', src, '-o', out, '--to', 'github']);
+    expect(stdout).toContain('2 file(s) converted');
+    expect(readFileSync(join(out, 'alias', 'a.md'), 'utf8')).toContain('# A');
+  });
+
   it('dry-run lists files without writing', () => {
     const src = makeTree({ 'x.md': '# x', 'y.md': '# y' });
     const stdout = runCli(['convert-dir', src, '--dry-run', '--to', 'github']);

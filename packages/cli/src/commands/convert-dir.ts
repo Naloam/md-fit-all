@@ -16,7 +16,13 @@ import { loadProfileFile } from './convert.js';
 
 function collectMarkdownFiles(root: string, ext: string): string[] {
   const out: string[] = [];
+  // Track only the current ancestry: distinct non-cyclic aliases still
+  // produce their own relative output paths.
+  const ancestors = new Set<string>();
   const walk = (dir: string): void => {
+    const realDir = realpathSync.native(dir);
+    if (ancestors.has(realDir)) return;
+    ancestors.add(realDir);
     for (const entry of readdirSync(dir)) {
       if (entry === 'node_modules' || entry.startsWith('.')) continue;
       const full = join(dir, entry);
@@ -24,6 +30,7 @@ function collectMarkdownFiles(root: string, ext: string): string[] {
       if (st.isDirectory()) walk(full);
       else if (entry.endsWith(ext)) out.push(full);
     }
+    ancestors.delete(realDir);
   };
   walk(root);
   return out.sort();
