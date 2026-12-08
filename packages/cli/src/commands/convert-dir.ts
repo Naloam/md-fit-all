@@ -1,5 +1,13 @@
 import type { Command } from 'commander';
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { convertDetailed } from 'mdfit-core';
 import type { SourceFlavor, TargetFlavor } from 'mdfit-core';
@@ -49,6 +57,15 @@ export function registerConvertDirCommand(program: Command): void {
 
       let files: string[];
       try {
+        if (
+          !opts.dryRun &&
+          existsSync(outDir) &&
+          realpathSync.native(src) === realpathSync.native(outDir)
+        ) {
+          console.error('mdfit: output directory must differ from source directory');
+          process.exitCode = 1;
+          return;
+        }
         files = collectMarkdownFiles(src, ext);
       } catch (err) {
         console.error(

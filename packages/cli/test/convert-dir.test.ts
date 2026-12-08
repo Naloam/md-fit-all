@@ -1,6 +1,6 @@
 import { describe, expect, it, afterAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +50,24 @@ describe('mdfit convert-dir', () => {
     expect(c).toContain('# 正常笔记');
     rmSync(out, { recursive: true, force: true });
   });
+
+  it.each(['same path', 'directory alias'] as const)(
+    'refuses to write into the source directory via %s',
+    (mode) => {
+      const original = '### Original\n\nA citation 【1†source】';
+      const src = makeTree({ 'nested/note.md': original });
+      let out = src;
+      if (mode === 'directory alias') {
+        out = join(makeTree({}), 'alias');
+        symlinkSync(src, out, 'junction');
+      }
+
+      expect(() =>
+        runCli(['convert-dir', src, '-o', out, '--from', 'chatgpt', '--to', 'github']),
+      ).toThrow('output directory must differ from source directory');
+      expect(readFileSync(join(src, 'nested', 'note.md'), 'utf8')).toBe(original);
+    },
+  );
 
   it('dry-run lists files without writing', () => {
     const src = makeTree({ 'x.md': '# x', 'y.md': '# y' });
