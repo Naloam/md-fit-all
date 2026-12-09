@@ -36,6 +36,12 @@ function collectMarkdownFiles(root: string, ext: string): string[] {
   return out.sort();
 }
 
+// Device and inode together identify an existing file even through hard links.
+function fileIdentity(file: string): string {
+  const st = statSync(file, { bigint: true });
+  return st.ino === 0n ? realpathSync.native(file) : `${st.dev}:${st.ino}`;
+}
+
 /**
  * mdfit convert-dir — batch-convert a whole directory tree, preserving the
  * relative layout. The workhorse for "publish my Obsidian vault on GitHub":
@@ -90,6 +96,26 @@ export function registerConvertDirCommand(program: Command): void {
       if (opts.dryRun) {
         for (const f of files) console.log(relative(src, f).split(sep).join('/'));
         console.log(`${files.length} file(s) would be converted → ${outDir}`);
+        return;
+      }
+
+      // Check every destination before writing anything. A nested directory
+      // junction or hard link can alias a source even when the roots differ.
+      try {
+        const sources = new Set(files.map(fileIdentity));
+        for (const file of files) {
+          const dest = join(outDir, relative(src, file));
+          if (existsSync(dest) && sources.has(fileIdentity(dest))) {
+            console.error(`mdfit: output file aliases a source file — ${dest}`);
+            process.exitCode = 1;
+            return;
+          }
+        }
+      } catch (err) {
+        console.error(
+          `mdfit: cannot check output files — ${err instanceof Error ? err.message : String(err)}`,
+        );
+        process.exitCode = 1;
         return;
       }
 

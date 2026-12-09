@@ -1,6 +1,14 @@
 import { describe, expect, it, afterAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  mkdirSync,
+  symlinkSync,
+  linkSync,
+} from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +76,34 @@ describe('mdfit convert-dir', () => {
       expect(readFileSync(join(src, 'nested', 'note.md'), 'utf8')).toBe(original);
     },
   );
+
+  it.each(['hard link', 'directory junction'] as const)(
+    'refuses a destination that aliases a source note via %s',
+    (mode) => {
+      const original = '### Original\n\nA citation 【1†source】';
+      const src = makeTree({ 'a.md': '# A', 'nested/note.md': original });
+      const out = makeTree({});
+      if (mode === 'hard link') {
+        mkdirSync(join(out, 'nested'));
+        linkSync(join(src, 'nested', 'note.md'), join(out, 'nested', 'note.md'));
+      } else {
+        symlinkSync(join(src, 'nested'), join(out, 'nested'), 'junction');
+      }
+      expect(() =>
+        runCli(['convert-dir', src, '-o', out, '--from', 'chatgpt', '--to', 'github']),
+      ).toThrow('output file aliases a source file');
+      expect(readFileSync(join(src, 'nested', 'note.md'), 'utf8')).toBe(original);
+      expect(() => readFileSync(join(out, 'a.md'))).toThrow();
+    },
+  );
+
+  it('can safely refresh existing independent output files', () => {
+    const src = makeTree({ 'a.md': '# A' });
+    const out = makeTree({ 'a.md': '# Stale' });
+    const stdout = runCli(['convert-dir', src, '-o', out, '--to', 'github']);
+    expect(stdout).toContain('1 file(s) converted');
+    expect(readFileSync(join(out, 'a.md'), 'utf8')).toContain('# A');
+  });
 
   it('skips directory link cycles while converting ordinary notes', () => {
     const src = makeTree({ 'a.md': '# A', 'sub/b.md': '# B' });
