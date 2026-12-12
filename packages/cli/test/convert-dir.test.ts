@@ -97,6 +97,33 @@ describe('mdfit convert-dir', () => {
     },
   );
 
+  it.each(['hard link', 'directory junction'] as const)(
+    'rejects two batch outputs that alias each other via %s before writing',
+    (mode) => {
+      const src = makeTree({
+        'a.md': '# A',
+        'left/nested/note.md': '# Left',
+        'right/nested/note.md': '# Right',
+      });
+      const out = makeTree(mode === 'hard link' ? { 'left/nested/note.md': '# Existing' } : {});
+      if (mode === 'hard link') {
+        mkdirSync(join(out, 'right', 'nested'), { recursive: true });
+        linkSync(join(out, 'left', 'nested', 'note.md'), join(out, 'right', 'nested', 'note.md'));
+      } else {
+        mkdirSync(join(out, 'left'));
+        symlinkSync(join(out, 'left'), join(out, 'right'), 'junction');
+      }
+
+      expect(() => runCli(['convert-dir', src, '-o', out, '--to', 'github'])).toThrow(
+        'batch outputs alias each other',
+      );
+      expect(() => readFileSync(join(out, 'a.md'))).toThrow();
+      const left = join(out, 'left', 'nested', 'note.md');
+      if (mode === 'hard link') expect(readFileSync(left, 'utf8')).toBe('# Existing');
+      else expect(() => readFileSync(left)).toThrow();
+    },
+  );
+
   it('can safely refresh existing independent output files', () => {
     const src = makeTree({ 'a.md': '# A' });
     const out = makeTree({ 'a.md': '# Stale' });

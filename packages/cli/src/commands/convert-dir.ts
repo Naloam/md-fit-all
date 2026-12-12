@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -8,7 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { convertDetailed } from 'mdfit-core';
 import type { SourceFlavor, TargetFlavor } from 'mdfit-core';
 import { parseRuleOverrides } from '../rule-override.js';
@@ -40,6 +41,24 @@ function collectMarkdownFiles(root: string, ext: string): string[] {
 function fileIdentity(file: string): string {
   const st = statSync(file, { bigint: true });
   return st.ino === 0n ? realpathSync.native(file) : `${st.dev}:${st.ino}`;
+}
+
+// Resolve the existing prefix even when the output and some parent directories
+// do not exist yet. Do not treat a dangling link as an ordinary missing path.
+function prospectivePath(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch (err) {
+    const parent = dirname(path);
+    if (
+      (err as NodeJS.ErrnoException).code !== 'ENOENT' ||
+      parent === path ||
+      lstatSync(path, { throwIfNoEntry: false })
+    ) {
+      throw err;
+    }
+    return join(prospectivePath(parent), basename(path));
+  }
 }
 
 /**
@@ -99,17 +118,32 @@ export function registerConvertDirCommand(program: Command): void {
         return;
       }
 
-      // Check every destination before writing anything. A nested directory
-      // junction or hard link can alias a source even when the roots differ.
+      // Check every destination before writing anything. Junctions and hard
+      // links can make outputs alias a source file or another batch output.
       try {
         const sources = new Set(files.map(fileIdentity));
+        const destinations = new Map<string, string>();
         for (const file of files) {
           const dest = join(outDir, relative(src, file));
-          if (existsSync(dest) && sources.has(fileIdentity(dest))) {
-            console.error(`mdfit: output file aliases a source file — ${dest}`);
+          let key: string;
+          if (existsSync(dest)) {
+            const identity = fileIdentity(dest);
+            if (sources.has(identity)) {
+              console.error(`mdfit: output file aliases a source file — ${dest}`);
+              process.exitCode = 1;
+              return;
+            }
+            key = `existing:${identity}`;
+          } else {
+            key = `missing:${prospectivePath(resolve(dest))}`;
+          }
+          const previous = destinations.get(key);
+          if (previous !== undefined) {
+            console.error(`mdfit: batch outputs alias each other — ${previous} and ${dest}`);
             process.exitCode = 1;
             return;
           }
+          destinations.set(key, dest);
         }
       } catch (err) {
         console.error(
