@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import {
   mkdtempSync,
   readFileSync,
+  existsSync,
   rmSync,
   writeFileSync,
   mkdirSync,
@@ -149,6 +150,43 @@ describe('mdfit convert-dir', () => {
     const stdout = runCli(['convert-dir', src, '-o', out, '--to', 'github']);
     expect(stdout).toContain('2 file(s) converted');
     expect(readFileSync(join(out, 'alias', 'a.md'), 'utf8')).toContain('# A');
+  });
+
+  it.each(['nested directory', 'junction to the output directory'] as const)(
+    'refreshes the same output without picking it up as input: %s',
+    (mode) => {
+      const original = '# Original';
+      const src = makeTree({ 'a.md': original, 'sub/b.md': '# B' });
+      const out = join(mode === 'nested directory' ? src : makeTree({}), 'published');
+      const args = ['convert-dir', src, '-o', out, '--to', 'github'];
+      expect(runCli(args)).toContain('2 file(s) converted');
+      if (mode === 'junction to the output directory') {
+        symlinkSync(out, join(src, 'published'), 'junction');
+      }
+
+      const listing = runCli([...args, '--dry-run']);
+      expect(listing).toContain('2 file(s) would be converted');
+      expect(listing).not.toContain('published/a.md');
+
+      writeFileSync(join(src, 'a.md'), '# Updated', 'utf8');
+      expect(runCli(args)).toContain('2 file(s) converted');
+      expect(readFileSync(join(out, 'a.md'), 'utf8')).toContain('# Updated');
+      expect(readFileSync(join(src, 'a.md'), 'utf8')).toBe('# Updated');
+      expect(existsSync(join(out, 'published'))).toBe(false);
+    },
+  );
+
+  it('still protects source notes linked into the nested output', () => {
+    const original = '# Keep this original';
+    const src = makeTree({ 'a.md': original });
+    const out = join(src, 'published');
+    mkdirSync(out);
+    linkSync(join(src, 'a.md'), join(out, 'a.md'));
+
+    expect(() => runCli(['convert-dir', src, '-o', out, '--to', 'github'])).toThrow(
+      'output file aliases a source file',
+    );
+    expect(readFileSync(join(src, 'a.md'), 'utf8')).toBe(original);
   });
 
   it('dry-run lists files without writing', () => {

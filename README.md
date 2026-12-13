@@ -74,6 +74,7 @@ cat raw.md | mdfit convert --to github > clean.md
 mdfit convert notes.md --verbose
 
 # Batch-convert a whole vault (publish to GitHub, migrate, …)
+# Use a dedicated output directory: it is excluded from input scanning and matching files are replaced.
 mdfit convert-dir vault/ -o vault-github/ --to github --dry-run
 
 # Rescue expiring chat images while converting

@@ -72,6 +72,7 @@ cat raw.md | mdfit convert --to github > clean.md
 mdfit convert notes.md --verbose
 
 # 批量转换整个目录（发布到 GitHub、迁移……）
+# 请使用专用输出目录：它不会被当作输入扫描，目录内同名的输出文件会被替换。
 mdfit convert-dir vault/ -o vault-github/ --to github --dry-run
 
 # 转换时抢救会过期的聊天图片

@@ -15,14 +15,14 @@ import type { SourceFlavor, TargetFlavor } from 'mdfit-core';
 import { parseRuleOverrides } from '../rule-override.js';
 import { loadProfileFile } from './convert.js';
 
-function collectMarkdownFiles(root: string, ext: string): string[] {
+function collectMarkdownFiles(root: string, ext: string, output: string | undefined): string[] {
   const out: string[] = [];
   // Track only the current ancestry: distinct non-cyclic aliases still
   // produce their own relative output paths.
   const ancestors = new Set<string>();
   const walk = (dir: string): void => {
     const realDir = realpathSync.native(dir);
-    if (ancestors.has(realDir)) return;
+    if (realDir === output || ancestors.has(realDir)) return;
     ancestors.add(realDir);
     for (const entry of readdirSync(dir)) {
       if (entry === 'node_modules' || entry.startsWith('.')) continue;
@@ -89,16 +89,15 @@ export function registerConvertDirCommand(program: Command): void {
 
       let files: string[];
       try {
-        if (
-          !opts.dryRun &&
-          existsSync(outDir) &&
-          realpathSync.native(src) === realpathSync.native(outDir)
-        ) {
+        const realOutput = existsSync(outDir) ? realpathSync.native(outDir) : undefined;
+        const sameDirectory = realOutput !== undefined && realpathSync.native(src) === realOutput;
+        if (!opts.dryRun && sameDirectory) {
           console.error('mdfit: output directory must differ from source directory');
           process.exitCode = 1;
           return;
         }
-        files = collectMarkdownFiles(src, ext);
+        // A nested output directory is not part of the inputs on subsequent runs.
+        files = collectMarkdownFiles(src, ext, sameDirectory ? undefined : realOutput);
       } catch (err) {
         console.error(
           `mdfit: cannot read ${src} — ${err instanceof Error ? err.message : String(err)}`,
