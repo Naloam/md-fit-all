@@ -27,9 +27,11 @@ function collectMarkdownFiles(root: string, ext: string, output: string | undefi
     for (const entry of readdirSync(dir)) {
       if (entry === 'node_modules' || entry.startsWith('.')) continue;
       const full = join(dir, entry);
-      const st = statSync(full);
+      // Stale links and entries removed during the scan are not inputs.
+      const st = statSync(full, { throwIfNoEntry: false });
+      if (!st) continue;
       if (st.isDirectory()) walk(full);
-      else if (entry.endsWith(ext)) out.push(full);
+      else if (st.isFile() && entry.endsWith(ext)) out.push(full);
     }
     ancestors.delete(realDir);
   };

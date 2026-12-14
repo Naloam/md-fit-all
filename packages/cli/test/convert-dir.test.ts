@@ -60,6 +60,27 @@ describe('mdfit convert-dir', () => {
     rmSync(out, { recursive: true, force: true });
   });
 
+  it('converts remaining notes when a directory link is dangling', () => {
+    const src = makeTree({ 'note.md': '# Still here' });
+    const out = makeTree({});
+    const vanished = join(src, 'removed-target');
+    mkdirSync(vanished);
+    symlinkSync(vanished, join(src, 'old-shortcut'), 'junction');
+    rmSync(vanished, { recursive: true });
+
+    expect(runCli(['convert-dir', src, '-o', out])).toContain('1 file(s) converted');
+    expect(readFileSync(join(out, 'note.md'), 'utf8')).toContain('# Still here');
+  });
+
+  it.skipIf(process.platform === 'win32')('does not queue non-regular Markdown files', () => {
+    const src = makeTree({ 'note.md': '# Still here' });
+    execFileSync('mkfifo', [join(src, 'pipe.md')]);
+    const plan = runCli(['convert-dir', src, '--dry-run']);
+    expect(plan).toContain('note.md');
+    expect(plan).not.toContain('pipe.md');
+    expect(plan).toContain('1 file(s) would be converted');
+  });
+
   it.each(['same path', 'directory alias'] as const)(
     'refuses to write into the source directory via %s',
     (mode) => {
