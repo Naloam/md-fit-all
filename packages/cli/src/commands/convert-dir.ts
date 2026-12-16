@@ -27,8 +27,15 @@ function collectMarkdownFiles(root: string, ext: string, output: string | undefi
     for (const entry of readdirSync(dir)) {
       if (entry === 'node_modules' || entry.startsWith('.')) continue;
       const full = join(dir, entry);
-      // Stale links and entries removed during the scan are not inputs.
-      const st = statSync(full, { throwIfNoEntry: false });
+      // A broken link, including a loop in the link chain, is not an input.
+      const st = (() => {
+        try {
+          return statSync(full, { throwIfNoEntry: false });
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ELOOP') return undefined;
+          throw err;
+        }
+      })();
       if (!st) continue;
       if (st.isDirectory()) walk(full);
       else if (st.isFile() && entry.endsWith(ext)) out.push(full);

@@ -164,6 +164,21 @@ describe('mdfit convert-dir', () => {
     expect(readFileSync(join(out, 'sub', 'b.md'), 'utf8')).toContain('# B');
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'skips a symlink chain that loops before reaching a file',
+    () => {
+      const src = makeTree({ 'note.md': '# Still here' });
+      const out = makeTree({});
+      symlinkSync('second.md', join(src, 'first.md'));
+      symlinkSync('first.md', join(src, 'second.md'));
+
+      expect(runCli(['convert-dir', src, '-o', out])).toContain('1 file(s) converted');
+      expect(readFileSync(join(out, 'note.md'), 'utf8')).toContain('# Still here');
+      expect(existsSync(join(out, 'first.md'))).toBe(false);
+      expect(existsSync(join(out, 'second.md'))).toBe(false);
+    },
+  );
+
   it('still converts a non-cyclic directory alias', () => {
     const src = makeTree({ 'regular/a.md': '# A' });
     symlinkSync(join(src, 'regular'), join(src, 'alias'), 'junction');
