@@ -146,6 +146,20 @@ describe('mdfit convert-dir', () => {
     },
   );
 
+  it.each(['directory', 'directory junction'] as const)(
+    'rejects an output that is a %s before overwriting any notes',
+    (mode) => {
+      const src = makeTree({ 'a.md': '# New', 'z.md': '# Conflicting note' });
+      const out = makeTree({ 'a.md': '# Keep existing output' });
+      const conflict = join(out, 'z.md');
+      if (mode === 'directory') mkdirSync(conflict);
+      else symlinkSync(makeTree({}), conflict, 'junction');
+
+      expect(() => runCli(['convert-dir', src, '-o', out])).toThrow('not a regular file');
+      expect(readFileSync(join(out, 'a.md'), 'utf8')).toBe('# Keep existing output');
+    },
+  );
+
   it('can safely refresh existing independent output files', () => {
     const src = makeTree({ 'a.md': '# A' });
     const out = makeTree({ 'a.md': '# Stale' });

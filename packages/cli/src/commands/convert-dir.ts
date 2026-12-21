@@ -49,6 +49,7 @@ function collectMarkdownFiles(root: string, ext: string, output: string | undefi
 // Device and inode together identify an existing file even through hard links.
 function fileIdentity(file: string): string {
   const st = statSync(file, { bigint: true });
+  if (!st.isFile()) throw new Error(`not a regular file — ${file}`);
   return st.ino === 0n ? realpathSync.native(file) : `${st.dev}:${st.ino}`;
 }
 
