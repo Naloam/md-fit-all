@@ -1,5 +1,10 @@
 import { Notice, Plugin, type Editor, type MarkdownFileInfo } from 'obsidian';
-import { DEFAULT_SETTINGS, mergeSettings, transformPaste, type PasteSettings } from './paste-transform.js';
+import {
+  DEFAULT_SETTINGS,
+  mergeSettings,
+  transformPaste,
+  type PasteSettings,
+} from './paste-transform.js';
 
 /**
  * mdfit for Obsidian — intercepts editor paste and runs the clipboard through
@@ -29,6 +34,8 @@ export default class MdfitPlugin extends Plugin {
       this.app.workspace.on(
         'editor-paste',
         (evt: ClipboardEvent, editor: Editor, _info: MarkdownFileInfo) => {
+          // Another paste listener may already have consumed this event.
+          if (evt.defaultPrevented) return;
           try {
             const text = evt.clipboardData?.getData('text/plain') ?? '';
             const html = evt.clipboardData?.getData('text/html') ?? '';
