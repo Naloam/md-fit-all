@@ -64,7 +64,16 @@ export default class MdfitPlugin extends Plugin {
 
   /** Load from Obsidian's data.json; a missing or corrupt file falls back to defaults. */
   private async loadSettings(): Promise<void> {
-    this.settings = mergeSettings(await this.loadData());
+    try {
+      this.settings = mergeSettings(await this.loadData());
+    } catch (err) {
+      // A rejected read must not prevent command and paste-handler registration.
+      // Do not replace the saved file automatically: the read may have failed
+      // temporarily, or the user may want to recover its contents.
+      this.settings = { ...DEFAULT_SETTINGS };
+      console.warn('mdfit: failed to read settings', err);
+      new Notice('mdfit: could not read settings — using defaults for this session');
+    }
   }
 
   private async saveSettings(): Promise<void> {

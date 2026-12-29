@@ -9,6 +9,7 @@ export const Notice = vi.fn();
 export class Plugin {
   app = { workspace: { on: onPaste } };
   loadData = async () => null;
+  saveData = vi.fn(async () => {});
   addCommand = vi.fn();
   registerEvent = vi.fn();
 }
