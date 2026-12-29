@@ -37,8 +37,17 @@ export default class MdfitPlugin extends Plugin {
           // Another paste listener may already have consumed this event.
           if (evt.defaultPrevented) return;
           try {
-            const text = evt.clipboardData?.getData('text/plain') ?? '';
-            const html = evt.clipboardData?.getData('text/html') ?? '';
+            const clipboard = evt.clipboardData;
+            // Let Obsidian handle native file/image attachments, even when the
+            // clipboard also offers a text or HTML representation.
+            if (
+              clipboard?.files?.length ||
+              Array.from(clipboard?.items ?? []).some((item) => item.kind === 'file')
+            ) {
+              return;
+            }
+            const text = clipboard?.getData('text/plain') ?? '';
+            const html = clipboard?.getData('text/html') ?? '';
             const out = transformPaste({ markdown: null, text, html }, this.settings);
             if (out === null) return;
             evt.preventDefault();

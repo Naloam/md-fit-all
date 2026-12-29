@@ -19,8 +19,9 @@ this directory and copy `dist/*`.
 ## Usage
 
 Just paste. The plugin converts clipboard content (plain text or the HTML
-flavor when it carries KaTeX/tables) and inserts the result. Toggle with the
-command **"mdfit: Toggle paste conversion on/off"**.
+flavor when it carries KaTeX/tables) and inserts the result. Native file and
+image attachments are left to Obsidian, even if the clipboard also contains text.
+Toggle with the command **"mdfit: Toggle paste conversion on/off"**.
 
 ## Development
 
