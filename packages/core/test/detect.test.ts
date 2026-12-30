@@ -27,6 +27,15 @@ describe('detect (source auto-detection)', () => {
     expect(d.source).toBe('generic');
   });
 
+  it('does not combine escaped Markdown brackets with unrelated dollar math', () => {
+    const md = '### Notes\n\nExisting $\\alpha + \\beta = 1$ and array a\\[1].';
+    expect(detect(md).source).toBe('generic');
+  });
+
+  it('detects paired LaTeX delimiters containing commands', () => {
+    expect(detect('Equation: \\[\\sqrt{x}\\]').source).toBe('chatgpt');
+  });
+
   it('detects copy-button chrome', () => {
     const d = detect('代码如下：\n\nCopy code\n\n说明');
     expect(d.source).toBe('chatgpt');

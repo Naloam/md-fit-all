@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +71,14 @@ function fencedBlocks(md: string): string[] {
 }
 
 describe('property: convert over random corpus recombinations', () => {
+  it('keeps headings stable when serialization escapes bracket literals near existing math', () => {
+    const doc =
+      '已有的公式形式保持不变：$\\alpha + \\beta = 1$ 应当继续可用。\n\n### 中英混排\n\n数组下标 a[1] 与链接 [文档](https://example.com) 以及定义 [1]: https://example.com/src 不应被删除。\n';
+    const once = convert(doc, { from: 'auto', to: 'obsidian' });
+    expect(once).toContain('### 中英混排');
+    expect(convert(once, { from: 'auto', to: 'obsidian' })).toBe(once);
+  });
+
   it('never throws', { timeout: 60_000 }, () => {
     fc.assert(
       fc.property(comboArbitrary, ({ doc, from, to }) => {

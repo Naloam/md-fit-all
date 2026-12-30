@@ -21,18 +21,29 @@ export function detect(md: string): DetectionResult {
   let claude = 0;
 
   // Skip protected segments (code/math) so LaTeX *samples* don't misfire.
+  // Require commands inside a matched delimiter pair: Markdown serializers
+  // escape literal brackets, and an unrelated dollar-math formula is not
+  // evidence that those escaped brackets delimit LaTeX.
+  const latexCommand =
+    /\\(?:frac|sum|prod|int|sqrt|partial|nabla|times|div|pm|leq|geq|neq|approx|equiv|infty|cdot|cdots|ldots|rightarrow|leftarrow|Rightarrow|mathbf|mathbb|mathcal|mathrm|text|left|right|begin|end|boxed|hat|vec|bar|dot|underset|overset|alpha|beta|gamma|delta|theta|lambda|mu|pi|sigma|omega|Omega)/;
+  const delimitedMath = /\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g;
   let unprotected = '';
+  let hasDelimitedLatex = false;
   walkSegments(md, (segment, isProtected) => {
-    if (!isProtected) unprotected += segment;
+    if (!isProtected) {
+      unprotected += segment;
+      if (
+        [...segment.matchAll(delimitedMath)].some((match) =>
+          latexCommand.test(match[1] ?? match[2] ?? ''),
+        )
+      ) {
+        hasDelimitedLatex = true;
+      }
+    }
     return segment;
   });
 
-  const hasParenMath = /\\\(|\\\[/.test(unprotected);
-  const hasLatexCommand =
-    /\\(?:frac|sum|prod|int|sqrt|partial|nabla|times|div|pm|leq|geq|neq|approx|equiv|infty|cdot|cdots|ldots|rightarrow|leftarrow|Rightarrow|mathbf|mathbb|mathcal|mathrm|text|left|right|begin|end|boxed|hat|vec|bar|dot|underset|overset|alpha|beta|gamma|delta|theta|lambda|mu|pi|sigma|omega|Omega)/.test(
-      unprotected,
-    );
-  if (hasParenMath && hasLatexCommand) {
+  if (hasDelimitedLatex) {
     chatgpt += 3;
     claude += 3;
     signals.push('LaTeX \\( \\) / \\[ \\] delimiters with LaTeX commands');
