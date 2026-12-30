@@ -65,8 +65,9 @@ export function registerClipCommand(program: Command): void {
       const from = (opts.from as SourceFlavor | 'auto') ?? 'auto';
       const preferHtml = opts.html === true || from === 'html';
 
-      // Fast path: a resident daemon does clipboard I/O without process spawns.
-      if (!preferHtml && !opts.diff && !opts.verbose) {
+      // Fast path: only delegate options the daemon supports. Image downloads
+      // must run locally, relative to this command's working directory.
+      if (!preferHtml && !opts.diff && !opts.verbose && !opts.downloadImages) {
         if (await tryServerClip(to, from, rules, profile)) return;
       }
 
