@@ -1,3 +1,4 @@
+import { request } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ClipboardAdapter } from '../src/clipboard/index.js';
 import { startServer } from '../src/server.js';
@@ -92,6 +93,63 @@ describe('mdfit serve daemon', () => {
       body: JSON.stringify({ to: 'obsidian' }),
     });
     expect(res.status).toBe(400);
+  });
+
+  it.each([
+    [
+      'cross-origin simple POST',
+      { origin: 'https://example.invalid', 'content-type': 'text/plain' },
+      403,
+    ],
+    [
+      'cross-origin JSON',
+      { origin: 'https://example.invalid', 'content-type': 'application/json' },
+      403,
+    ],
+    ['opaque origin', { origin: 'null', 'content-type': 'application/json' }, 403],
+    ['non-loopback Host', { host: 'example.invalid', 'content-type': 'application/json' }, 403],
+    ['plain text', { 'content-type': 'text/plain' }, 415],
+    ['missing content type', {}, 415],
+  ] as const)('rejects %s without clipboard I/O', async (_name, headers, status) => {
+    fake.text = 'synthetic clipboard';
+    const before = [fake.reads, fake.writes];
+    const actual = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request(`${base}/clip`, { method: 'POST', headers }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      });
+      req.on('error', reject);
+      req.end('{}');
+    });
+    expect(actual).toBe(status);
+    expect([fake.reads, fake.writes]).toEqual(before);
+    expect(fake.text).toBe('synthetic clipboard');
+  });
+
+  it.each(['{', 'null', '[]', '1'])(
+    'rejects malformed or non-object JSON %s before I/O',
+    async (body) => {
+      const before = [fake.reads, fake.writes];
+      const res = await fetch(`${base}/clip`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      expect(res.status).toBe(400);
+      expect([fake.reads, fake.writes]).toEqual(before);
+    },
+  );
+
+  it('accepts local JSON with an explicit charset and matching loopback origin', async () => {
+    fake.text = '### Fixture';
+    const before = [fake.reads, fake.writes];
+    const res = await fetch(`${base}/clip`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json; charset=UTF-8', origin: base },
+      body: '{}',
+    });
+    expect(res.status).toBe(200);
+    expect([fake.reads, fake.writes]).toEqual([before[0]! + 1, before[1]! + 1]);
   });
 
   it('404s unknown routes', async () => {

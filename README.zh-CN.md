@@ -107,6 +107,7 @@ mdfit serve        # 监听 http://127.0.0.1:7317
 
 此后热键脚本走 `curl` 打守护进程（约 100ms，替代冷启动的 ~1.4 秒）；
 `mdfit clip` 检测到守护进程在线时也会自动走快路径。
+剪贴板端点仅接受本地 `application/json` POST 请求；其他网站来源或非回环 Host 的请求会被拒绝。
 没装 AutoHotkey？`Win+R` 输入 `mdfitt` / `mdfito` 回车即可。
 
 ## 反向转换与自定义 Profile

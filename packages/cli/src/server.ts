@@ -68,7 +68,37 @@ export function buildServer(deps: ServeDeps): Server {
       }
 
       if (req.method === 'POST' && url === '/clip') {
-        const body = JSON.parse((await readBody(req)) || '{}') as ClipBody;
+        // Binding to loopback is not enough: a website can still send a simple
+        // POST to a local endpoint, and a changed DNS answer may point at it.
+        // Check the original Host and any browser Origin before touching the clipboard.
+        const host = req.headers.host?.toLowerCase();
+        const origin = req.headers.origin;
+        if (
+          !host ||
+          !/^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(host) ||
+          (origin !== undefined && origin !== `http://${host}`)
+        ) {
+          sendJson(res, 403, { error: 'clipboard requests must originate from loopback' });
+          return;
+        }
+        if (
+          req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json'
+        ) {
+          sendJson(res, 415, { error: 'application/json is required' });
+          return;
+        }
+        const raw = await readBody(req);
+        let body: ClipBody;
+        try {
+          const parsed: unknown = JSON.parse(raw || '{}');
+          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+            throw new Error('not a JSON object');
+          }
+          body = parsed as ClipBody;
+        } catch {
+          sendJson(res, 400, { error: 'a valid JSON object is required' });
+          return;
+        }
         const input = await deps.clipboard.readText();
         if (input.trim().length === 0) {
           sendJson(res, 400, { error: 'clipboard is empty' });

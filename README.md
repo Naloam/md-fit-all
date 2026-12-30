@@ -110,6 +110,8 @@ mdfit serve        # listens on http://127.0.0.1:7317
 
 The hotkey script then hits the daemon via `curl` (~100 ms instead of
 ~1.4 s); `mdfit clip` also uses the daemon automatically when it is alive.
+The clipboard endpoint accepts local `application/json` POST requests only;
+requests from other website origins or non-loopback hosts are rejected.
 No AutoHotkey? `Win+R` → `mdfitt` / `mdfito` (aliases created on install
 paths) or run `mdfit clip -y` directly.
 
