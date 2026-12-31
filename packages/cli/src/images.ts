@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { findRemoteImageReferences } from 'mdfit-core';
 
@@ -82,34 +82,123 @@ export interface DownloadResult {
   failed: FetchError[];
 }
 
+const MAX_CONCURRENCY = 4;
+
+/** Do not wait on an underlying stream's potentially stalled cancellation. */
+function cancelRead(cancel: () => Promise<void>): void {
+  try {
+    void cancel().catch(() => {});
+  } catch {
+    // Aborting fetch below also closes an unfinished network response.
+  }
+}
+
+async function fetchOne(url: string): Promise<FetchedImage> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error('timeout')), FETCH_TIMEOUT_MS);
+  let complete = false;
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) {
+      if (res.body) cancelRead(() => res.body!.cancel());
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    // Content-Length is only an early rejection hint for an unencoded body.
+    // Always count actual decoded bytes; compressed wire size is not decoded size.
+    const declared = Number(res.headers.get('content-length'));
+    const encoding = res.headers.get('content-encoding');
+    if (
+      (!encoding || encoding.toLowerCase() === 'identity') &&
+      Number.isFinite(declared) &&
+      declared > MAX_BYTES
+    ) {
+      if (res.body) cancelRead(() => res.body!.cancel());
+      throw new Error(`too large (${declared} bytes)`);
+    }
+
+    const name = localFileName(url);
+    if (!res.body) {
+      complete = true;
+      return { url, name, buf: Buffer.alloc(0) };
+    }
+
+    const reader = res.body.getReader();
+    // One bounded buffer avoids retaining an arbitrary number of tiny chunks.
+    const buf = Buffer.allocUnsafe(MAX_BYTES);
+    let received = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value.byteLength > MAX_BYTES - received) {
+          throw new Error(`too large (>${MAX_BYTES} bytes)`);
+        }
+        buf.set(value, received);
+        received += value.byteLength;
+      }
+      complete = true;
+    } finally {
+      if (!complete) cancelRead(() => reader.cancel());
+      reader.releaseLock();
+    }
+    return { url, name, buf: buf.subarray(0, received) };
+  } finally {
+    clearTimeout(timer);
+    if (!complete) ctrl.abort();
+  }
+}
+
+/** Publish a completely written file in the destination directory. */
+function saveImage(dir: string, image: FetchedImage): void {
+  const staging = mkdtempSync(join(dir, '.mdfit-image-'));
+  try {
+    const temp = join(staging, 'image');
+    writeFileSync(temp, image.buf);
+    renameSync(temp, join(dir, image.name));
+  } finally {
+    // Do not mask the result of a successful rename with a cleanup error.
+    try {
+      rmSync(staging, { recursive: true, force: true });
+    } catch {
+      // A stale staging directory is preferable to reporting a successful file as failed.
+    }
+  }
+}
+
 /** Download remote images into `dir`; returns the url→relative-path map. */
 export async function downloadImages(urls: string[], dir: string): Promise<DownloadResult> {
   const map = new Map<string, string>();
   const failed: FetchError[] = [];
-
-  const results = await Promise.all(
-    urls.map(async (url): Promise<FetchedImage | FetchError> => {
-      try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.byteLength > MAX_BYTES) throw new Error(`too large (${buf.byteLength} bytes)`);
-        const name = localFileName(url);
-        return { url, name, buf };
-      } catch (err) {
-        return { url, reason: err instanceof Error ? err.message : String(err) };
-      }
-    }),
-  );
-
   mkdirSync(dir, { recursive: true });
-  for (const r of results) {
-    if ('reason' in r) {
-      failed.push({ url: r.url, reason: r.reason });
-      continue;
+  const slashDir = dir.replace(/\\/g, '/');
+
+  // Process and release each bounded batch before starting the next. This
+  // preserves input/write order without keeping all downloaded buffers alive.
+  for (let start = 0; start < urls.length; start += MAX_CONCURRENCY) {
+    const results = await Promise.all(
+      urls
+        .slice(start, start + MAX_CONCURRENCY)
+        .map(async (url): Promise<FetchedImage | FetchError> => {
+          try {
+            return await fetchOne(url);
+          } catch (err) {
+            return { url, reason: err instanceof Error ? err.message : String(err) };
+          }
+        }),
+    );
+    for (const r of results) {
+      if ('reason' in r) {
+        failed.push(r);
+        continue;
+      }
+      try {
+        saveImage(dir, r);
+        map.set(r.url, `${slashDir}/${r.name}`);
+      } catch (err) {
+        failed.push({ url: r.url, reason: err instanceof Error ? err.message : String(err) });
+      }
     }
-    writeFileSync(join(dir, r.name), r.buf);
-    map.set(r.url, `${dir.replace(/\\/g, '/')}/${r.name}`);
   }
   return { map, failed };
 }
