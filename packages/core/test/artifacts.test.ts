@@ -25,6 +25,11 @@ describe('stripArtifacts rule', () => {
     expect(artifactsRule.apply(md, rules)).toBe('intro\n\nbody');
   });
 
+  it('does not mistake protected inline boundaries for source line ends', () => {
+    const md = 'Copy code `sample`\nCopy code $x$\n`sample` Copy code\nkeep $x$ safe\nCopy code';
+    expect(artifactsRule.apply(md, rules)).toBe(md.slice(0, -'Copy code'.length));
+  });
+
   it('does not touch trailing spaces inside code fences', () => {
     const md = '```\nline with trailing   \n```';
     expect(artifactsRule.apply(md, rules)).toBe(md);

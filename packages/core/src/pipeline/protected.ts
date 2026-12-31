@@ -1,48 +1,53 @@
 /**
- * Protected-segment transformer — the quality cornerstone of mdfit-core.
- *
- * Any string-level (regex) transformation MUST run through `protectedTransform`
- * so that fenced code blocks, inline code and existing $$ math are never
- * modified. Competing tools regex over the whole document and corrupt code
- * samples; we structurally refuse to.
+ * Protected-segment transformer — use the same Markdown grammar as the
+ * converter, then copy the original source ranges instead of reserializing.
+ * Regex-only fence matching corrupts longer fences, multi-backtick spans,
+ * indented code and inline math.
  */
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import { visit } from 'unist-util-visit';
 
-const PROTECTED_RE =
-  /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|\$\$[\s\S]*?(?:\$\$|$))/g;
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
+
+function protectedRanges(md: string): Array<{ start: number; end: number }> {
+  const ranges: Array<{ start: number; end: number }> = [];
+  visit(parser.parse(md), (node) => {
+    if (!['code', 'inlineCode', 'math', 'inlineMath'].includes(node.type)) return;
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start !== undefined && end !== undefined && end > start) {
+      ranges.push({ start, end });
+    }
+  });
+  return ranges.sort((a, b) => a.start - b.start);
+}
+
+interface SegmentRange { start: number; end: number }
 
 /**
- * Apply `fn` only to the non-protected parts of `md`, leaving code fences,
- * indented inline code spans and `$$` math blocks byte-identical.
+ * Apply fn to non-protected parts, preserving code and math source bytes.
  */
-export function protectedTransform(md: string, fn: (text: string) => string): string {
-  let out = '';
-  let last = 0;
-  for (const match of md.matchAll(PROTECTED_RE)) {
-    const idx = match.index ?? 0;
-    out += fn(md.slice(last, idx));
-    out += match[0]; // protected segment: copied verbatim
-    last = idx + match[0].length;
-  }
-  out += fn(md.slice(last));
-  return out;
+export function protectedTransform(md: string, fn: (text: string, range: SegmentRange) => string): string {
+  return walkSegments(md, (segment, protected_, range) => protected_ ? segment : fn(segment, range));
 }
 
 /**
- * Like `protectedTransform`, but maps over *all* segments, telling the callback
- * whether the segment is protected. Useful for detection-style scans.
+ * Map over source segments, telling the callback whether each is protected.
  */
 export function walkSegments(
   md: string,
-  fn: (segment: string, protected_: boolean) => string,
+  fn: (segment: string, protected_: boolean, range: SegmentRange) => string,
 ): string {
   let out = '';
   let last = 0;
-  for (const match of md.matchAll(PROTECTED_RE)) {
-    const idx = match.index ?? 0;
-    out += fn(md.slice(last, idx), false);
-    out += fn(match[0], true);
-    last = idx + match[0].length;
+  for (const { start, end } of protectedRanges(md)) {
+    out += fn(md.slice(last, start), false, { start: last, end: start });
+    out += fn(md.slice(start, end), true, { start, end });
+    last = end;
   }
-  out += fn(md.slice(last), false);
+  out += fn(md.slice(last), false, { start: last, end: md.length });
   return out;
 }

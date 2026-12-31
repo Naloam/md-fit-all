@@ -4,7 +4,7 @@
 
 正文段落。
 
-> [!tip] 使用`git mv` 保留历史。
+> [!tip] 使用 `git mv` 保留历史。
 
 > [!important] 只在主分支执行。
 

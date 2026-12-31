@@ -44,4 +44,4 @@ import torch.nn as nn
 conv = nn.Conv2d(3, 64, kernel_size=3, dilation=2)
 ```
 
-注意`nn.Conv2d(3, 64)` 中 $C_{in}=3$ 表示输入通道数。
+注意 `nn.Conv2d(3, 64)` 中 $C_{in}=3$ 表示输入通道数。

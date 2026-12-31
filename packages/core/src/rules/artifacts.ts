@@ -17,10 +17,20 @@ export const artifactsRule: PreRule = {
     'Remove copy-paste junk: zero-width chars, "Copy code" chrome, trailing spaces, excess blank lines.',
   when: (rules) => rules.stripArtifacts,
   apply: (md: string): string =>
-    protectedTransform(md, (text) => {
+    protectedTransform(md, (text, { start, end }) => {
       let out = text.replace(ZERO_WIDTH_RE, '');
-      out = out.replace(COPY_CODE_LINE_RE, '');
-      out = out.replace(/[ \t]+$/gm, '');
+      // A protected inline node splits a source line. Segment edges are not
+      // automatically line edges: preserve spaces and literal chrome-like
+      // words adjacent to code/math on the same source line.
+      const beginsLine = start === 0 || /[\r\n]/.test(md.charAt(start - 1));
+      const endsLine = end === md.length || /[\r\n]/.test(md.charAt(end));
+      out = out.replace(COPY_CODE_LINE_RE, (match: string, offset: number, full: string) =>
+        (offset > 0 || beginsLine) && (offset + match.length < full.length || endsLine)
+          ? '' : match,
+      );
+      out = out.replace(/[ \t]+$/gm, (match: string, offset: number, full: string) =>
+        offset + match.length === full.length && !endsLine ? match : '',
+      );
       // 3+ consecutive newlines (blank line runs) → a single blank line.
       out = out.replace(/\n{3,}/g, '\n\n');
       return out;

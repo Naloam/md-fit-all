@@ -27,6 +27,31 @@ describe('protectedTransform', () => {
     expect(out).toBe('BEFORE\n```\nnever transform this');
   });
 
+  it.each([
+    ['multi-backtick inline code', '``a ` sample``'],
+    ['nested fence example', '````md\n```\nsample\n```\n````'],
+    ['indented code', '    sample\n    second line'],
+    ['inline math', '$sample [3]$'],
+  ])('protects %s based on Markdown syntax', (_name, code) => {
+    const md = 'before\n\n' + code + '\n\nafter';
+    expect(protectedTransform(md, t => t.toUpperCase())).toBe('BEFORE\n\n' + code + '\n\nAFTER');
+  });
+
+  it('leaves escaped literal backticks as ordinary text', () => {
+    const md = String.raw`before \`sample\` after`;
+    expect(protectedTransform(md, t => t.toUpperCase())).toBe(md.toUpperCase());
+  });
+
+  it('still cleans prose while preserving pre-rule code and math examples', () => {
+    const sample = String.raw`【3†source】 \(x^2\) [7]`;
+    const md = '【1†source】 Outside \\(x^2\\)\n\n````md\n```\n' + sample +
+      '\n```\n````\n\n    ' + sample + '\n\n``a ` ' + sample + '``\n\n$x [7]$';
+    const out = convert(md, { from: 'chatgpt', to: 'github' });
+    expect(out).not.toContain('【1†source】');
+    expect(out.split(sample)).toHaveLength(4);
+    expect(out).toContain('$x [7]$');
+  });
+
   it('handles text with no protected segments', () => {
     expect(protectedTransform('abc', (t) => t + '!')).toBe('abc!');
   });

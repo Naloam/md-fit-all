@@ -4,8 +4,8 @@
    - 更新 CHANGELOG
    - 打 tag：`v1.2.3`
 2. 构建
-   -`pnpm build`
-   -`pnpm test`
+   - `pnpm build`
+   - `pnpm test`
 3. 上线后检查
 
 - [x] 冒烟测试
