@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkStringify from 'remark-stringify';
 import type { Root } from 'mdast';
+import { visit } from 'unist-util-visit';
 import type { ConvertOptions, ConvertResult } from './types.js';
 import { detect } from './detect.js';
 import { resolveRules } from './profiles/index.js';
@@ -65,11 +66,32 @@ function finalize(md: string, rules: ConvertResult['rules']): string {
   // Trailing-space hygiene runs on unprotected text only: fenced code, inline
   // code and $$ math must stay byte-identical (the protectedTransform contract).
   let out = protectedTransform(md, (text) => text.replace(/[ \t]+\n/g, '\n')).trimEnd() + '\n';
-  if (rules.wikilinks === 'wiki') {
-    out = out.replaceAll('\\[\\[', '[[');
-  }
-  if (rules.calloutize) {
-    out = out.replaceAll('\\[!', '[!');
+  if (rules.wikilinks === 'wiki' || rules.calloutize) {
+    // Undo only serializer escapes within parsed text nodes. Global replacement
+    // corrupts literal backslashes in code and math, including multi-backtick
+    // spans and fences that contain another fence.
+    const tree = unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(out);
+    const edits: Array<{ start: number; end: number; value: string }> = [];
+    visit(tree, 'text', (node) => {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start === undefined || end === undefined) return;
+      const original = out.slice(start, end);
+      let value = original;
+      if (rules.wikilinks === 'wiki') value = value.replaceAll('\\[\\[', '[[');
+      if (rules.calloutize) value = value.replaceAll('\\[!', '[!');
+      if (value !== original) edits.push({ start, end, value });
+    });
+    if (edits.length) {
+      const parts: string[] = [];
+      let cursor = 0;
+      for (const { start, end, value } of edits) {
+        parts.push(out.slice(cursor, start), value);
+        cursor = end;
+      }
+      parts.push(out.slice(cursor));
+      out = parts.join('');
+    }
   }
   return out;
 }
