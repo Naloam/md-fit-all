@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, rmSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { gzipSync } from 'node:zlib';
 import {
   collectRemoteImages,
   localFileName,
@@ -21,6 +22,16 @@ beforeAll(async () => {
     if (req.url === '/img/pic.png') {
       res.writeHead(200, { 'content-type': 'image/png' });
       res.end(PNG);
+      return;
+    }
+    if (req.url === '/compressed-oversize.png') {
+      const compressed = gzipSync(Buffer.alloc(6 * 1024 * 1024, 1));
+      res.writeHead(200, {
+        'content-type': 'image/png',
+        'content-encoding': 'gzip',
+        'content-length': compressed.length,
+      });
+      res.end(compressed);
       return;
     }
     if (req.url === '/broken') {
@@ -167,6 +178,18 @@ describe('downloadImages (against a local HTTP server)', () => {
     expect(onDisk.equals(PNG)).toBe(true);
   });
 
+  it('checks actual decoded bytes of a gzip response from the HTTP server', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mdfit-gzip-'));
+    tmpDirs.push(dir);
+    const oversized = `${base}/compressed-oversize.png`;
+    const good = `${base}/img/pic.png`;
+    const result = await downloadImages([oversized, good], dir);
+    expect(result.failed[0]?.url).toBe(oversized);
+    expect(result.failed[0]?.reason).toContain('too large');
+    expect([...result.map.keys()]).toEqual([good]);
+    expect(readdirSync(dir)).toEqual([localFileName(good)]);
+  });
+
   it('creates the directory when missing', async () => {
     const dir = join(mkdtempSync(join(tmpdir(), 'mdfit-img2-')), 'sub', 'dir');
     tmpDirs.push(dir);
@@ -175,5 +198,224 @@ describe('downloadImages (against a local HTTP server)', () => {
     expect(existsSync(join(dir, map.get(`${base}/img/pic.png`)?.split('/').pop() ?? ''))).toBe(
       true,
     );
+  });
+});
+
+describe('downloadImages bounded reads and failure isolation', () => {
+  const MiB = 1024 * 1024;
+  const url = (i: number) => `https://example.invalid/image-${i}.png`;
+  function directory() {
+    const dir = mkdtempSync(join(tmpdir(), 'mdfit-bounded-'));
+    tmpDirs.push(dir);
+    return dir;
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('cancels an oversized decoded stream without pulling all chunks or writing a file', async () => {
+    const dir = directory();
+    let pulls = 0,
+      cancelled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulls++;
+          if (pulls > 10) controller.close();
+          else controller.enqueue(new Uint8Array(MiB));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(body, {
+            headers: { 'content-length': '5' }, // small advertised length must not bypass the actual bound
+          }),
+      ),
+    );
+    const result = await downloadImages([url(1)], dir);
+    expect(result.map.size).toBe(0);
+    expect(result.failed[0]?.reason).toContain('too large');
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThan(10);
+    expect(existsSync(join(dir, localFileName(url(1))))).toBe(false);
+  });
+
+  it('does not hang on an unfinished cancellation and preserves any preexisting file', async () => {
+    const dir = directory();
+    const file = join(dir, localFileName(url(1)));
+    const original = Buffer.from('original');
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(file, original);
+    const cancelled = vi.fn(() => new Promise<void>(() => {}));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new Uint8Array(6 * MiB));
+              },
+              cancel: cancelled,
+            }),
+          ),
+      ),
+    );
+    const result = await downloadImages([url(1)], dir);
+    expect(cancelled).toHaveBeenCalledOnce();
+    expect(result.failed[0]?.reason).toContain('too large');
+    expect(readFileSync(file)).toEqual(original);
+    expect(readdirSync(dir)).toEqual([localFileName(url(1))]);
+  });
+
+  it('rejects an oversized advertised response without reading and cancels a failed HTTP body', async () => {
+    const dir = directory();
+    const cancels: number[] = [];
+    let pulls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (address: string) => {
+        const n = address === url(1) ? 1 : 2;
+        const body = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pulls++;
+              controller.enqueue(new Uint8Array([1]));
+              controller.close();
+            },
+            cancel() {
+              cancels.push(n);
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        return n === 1
+          ? new Response(body, { headers: { 'content-length': String(6 * MiB) } })
+          : new Response(body, { status: 503 });
+      }),
+    );
+    const result = await downloadImages([url(1), url(2)], dir);
+    expect(result.failed.map((r) => r.url)).toEqual([url(1), url(2)]);
+    expect(result.failed[0]?.reason).toContain('too large');
+    expect(result.failed[1]?.reason).toContain('503');
+    expect(cancels.sort()).toEqual([1, 2]);
+    expect(pulls).toBe(0);
+  });
+
+  it('accepts the exact limit and empty bodies, rejects a stream failure without writing', async () => {
+    const dir = directory();
+    const exact = new Uint8Array(5 * MiB);
+    exact[exact.length - 1] = 37;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (address: string) => {
+        if (address === url(1)) return new Response(exact);
+        if (address === url(2)) return new Response(null);
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1]));
+              controller.error(new Error('truncated'));
+            },
+          }),
+        );
+      }),
+    );
+    const result = await downloadImages([url(1), url(2), url(3)], dir);
+    expect([...result.map.keys()]).toEqual([url(1), url(2)]);
+    expect(readFileSync(join(dir, localFileName(url(1)))).equals(Buffer.from(exact))).toBe(true);
+    expect(readFileSync(join(dir, localFileName(url(2)))).length).toBe(0);
+    expect(result.failed.map((r) => r.url)).toEqual([url(3)]);
+    expect(existsSync(join(dir, localFileName(url(3))))).toBe(false);
+  });
+
+  it('limits active fetches and response bodies, keeps original order despite completion order', async () => {
+    const dir = directory();
+    let active = 0,
+      peak = 0;
+    const urls = Array.from({ length: 11 }, (_, i) => url(i));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (address: string) => {
+        active++;
+        peak = Math.max(active, peak);
+        const i = urls.indexOf(address);
+        const body = new ReadableStream<Uint8Array>(
+          {
+            async pull(controller) {
+              await new Promise((r) => setTimeout(r, 12 - i));
+              active--;
+              controller.enqueue(new Uint8Array([i]));
+              controller.close();
+            },
+            cancel() {
+              active--;
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        return new Response(body);
+      }),
+    );
+    const result = await downloadImages(urls, dir);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(active).toBe(0);
+    expect([...result.map.keys()]).toEqual(urls);
+    expect(result.failed).toEqual([]);
+  });
+
+  it('writes completed groups before fetching an unbounded number of subsequent images', async () => {
+    const dir = directory();
+    const urls = Array.from({ length: 9 }, (_, i) => url(i));
+    const savedBeforeFifth: boolean[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (address: string) => {
+        if (address === urls[4]) {
+          savedBeforeFifth.push(existsSync(join(dir, localFileName(urls[0]!))));
+        }
+        return new Response(PNG);
+      }),
+    );
+    const result = await downloadImages(urls, dir);
+    expect(result.map.size).toBe(9);
+    expect(savedBeforeFifth).toEqual([true]);
+  });
+
+  it('reports HTTP status before size and cancels an error body even with large content-length', async () => {
+    const dir = directory();
+    const cancelled = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(new ReadableStream({ cancel: cancelled }), {
+            status: 503,
+            headers: { 'content-length': String(8 * MiB) },
+          }),
+      ),
+    );
+    const result = await downloadImages([url(1)], dir);
+    expect(result.failed[0]?.reason).toContain('HTTP 503');
+    expect(cancelled).toHaveBeenCalledOnce();
+  });
+
+  it('reports a per-image write error and saves the other images', async () => {
+    const dir = directory();
+    mkdirSync(join(dir, localFileName(url(2))));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(PNG)),
+    );
+    const result = await downloadImages([url(1), url(2), url(3)], dir);
+    expect([...result.map.keys()]).toEqual([url(1), url(3)]);
+    expect(result.failed.map((r) => r.url)).toEqual([url(2)]);
+    expect(readFileSync(join(dir, localFileName(url(3))))).toEqual(PNG);
+    expect(readdirSync(dir).filter((name) => name.startsWith('.mdfit-image-'))).toEqual([]);
   });
 });
