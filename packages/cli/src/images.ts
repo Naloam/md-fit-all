@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { findRemoteImageReferences } from 'mdfit-core';
 
 /**
  * Remote-image download & rewrite for --download-images.
@@ -15,14 +16,7 @@ const FETCH_TIMEOUT_MS = 8000;
 
 /** Markdown image refs with remote (http/https) URLs, wikilink embeds included. */
 export function collectRemoteImages(md: string): string[] {
-  const urls: string[] = [];
-  for (const m of md.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g)) {
-    if (m[1]) urls.push(m[1]);
-  }
-  for (const m of md.matchAll(/!\[\[(https?:\/\/[^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
-    if (m[1]) urls.push(m[1]);
-  }
-  return [...new Set(urls)];
+  return [...new Set(findRemoteImageReferences(md).map((reference) => reference.url))];
 }
 
 /** Stable local filename for a remote URL: sanitized basename + short hash. */
@@ -56,12 +50,20 @@ export function localFileName(url: string): string {
 
 /** Rewrite remote image refs to local paths according to the url→path map. */
 export function rewriteImageLinks(md: string, map: Map<string, string>): string {
-  let out = md;
-  for (const [url, localPath] of map) {
-    out = out.split(`(${url})`).join(`(${localPath})`);
-    out = out.split(`![[${url}]]`).join(`![[${localPath}]]`);
+  let out = '';
+  let last = 0;
+  for (const reference of findRemoteImageReferences(md)) {
+    const localPath = map.get(reference.url);
+    if (localPath === undefined) continue;
+    out += md.slice(last, reference.start);
+    // Bare Markdown destinations containing spaces or parentheses need an
+    // angle-bracket wrapper. Keep an existing wrapper and wiki syntax intact.
+    out +=
+      reference.style === 'markdown' && /[\s()]/.test(localPath) ? `<${localPath}>` : localPath;
+    out += reference.suffix ?? '';
+    last = reference.end;
   }
-  return out;
+  return out + md.slice(last);
 }
 
 interface FetchedImage {

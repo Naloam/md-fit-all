@@ -75,6 +75,43 @@ describe('clip command daemon routing', () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('1/2 image(s) failed'));
   });
 
+  it('leaves ordinary links and code examples untouched in the clipboard entry point', async () => {
+    const codeUrl = 'https://example.invalid/code-only.png';
+    clipboard.readText.mockResolvedValue(
+      [
+        `![picture](${image})`,
+        '',
+        `[source](${image})`,
+        '',
+        `\`![example](${codeUrl})\``,
+        '',
+        '```md',
+        `![example](${codeUrl})`,
+        '```',
+      ].join('\n'),
+    );
+    const target = join(directory, 'images with spaces');
+    await clip('--download-images', '--images-dir', target);
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe(image);
+    const written = clipboard.writeText.mock.calls[0]?.[0];
+    const path = `${target.replace(/\\/g, '/')}/${localFileName(image)}`;
+    expect(written).toContain(`![picture](<${path}>)`);
+    expect(written).toContain(`[source](${image})`);
+    expect(written).toContain(`![example](${codeUrl})`);
+  });
+
+  it('downloads serialized Obsidian embeds and retains a multiword alias', async () => {
+    clipboard.readText.mockResolvedValue(`![[${image}|large image]]\n\n![[${image}|200]]`);
+    const target = join(directory, 'images');
+    await clip('--to', 'obsidian', '--download-images', '--images-dir', target);
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    const path = `${target.replace(/\\/g, '/')}/${localFileName(image)}`;
+    const written = clipboard.writeText.mock.calls[0]?.[0];
+    expect(written).toContain(`![[${path}|large image]]`);
+    expect(written).toContain(`![[${path}|200]]`);
+  });
+
   it('still uses the daemon fast path without a download request', async () => {
     await clip('--images-dir', join(directory, 'unused'));
 

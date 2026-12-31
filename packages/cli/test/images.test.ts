@@ -47,6 +47,86 @@ describe('collectRemoteImages', () => {
   });
 });
 
+describe('image reference boundaries', () => {
+  const url = 'https://example.invalid/actual.png';
+  const other = 'https://example.invalid/not-an-image.png';
+
+  it('never collects image examples inside code, math, HTML, or escaped markup', () => {
+    const md = [
+      '![actual](' + url + ')',
+      '[ordinary link](' + other + ')',
+      '`![inline](' + other + ')`',
+      '`` longer ` ![[' + other + ']] ``',
+      '',
+      '````markdown',
+      '```',
+      '![fenced](' + other + ')',
+      '````',
+      '',
+      '    ![indented](' + other + ')',
+      '',
+      '$$',
+      '![math](' + other + ')',
+      '$$',
+      '',
+      '<!-- ![[' + other + ']] -->',
+      '',
+      '\\![escaped](' + other + ')',
+      '\\![[' + other + ']]',
+    ].join('\n');
+    expect(collectRemoteImages(md)).toEqual([url]);
+  });
+
+  it('rewrites only actual images, preserving titles, aliases, ordinary links and code', () => {
+    const md = [
+      '![plain](' + url + ')',
+      '![with title](' + url + ' "caption")',
+      '![angle](<' + url + '>)',
+      '!\\[not an image](' + url + ')', // escaped label bracket
+      '[ordinary link](' + url + ')',
+      '`![code](' + url + ')`',
+      '![[' + url + '|200]]',
+      '![[' + url + ']]',
+      '![failed](' + other + ')',
+    ].join('\n');
+    const path = 'assets/local.png';
+    const expected = [
+      '![plain](' + path + ')',
+      '![with title](' + path + ' "caption")',
+      '![angle](<' + path + '>)',
+      '!\\[not an image](' + url + ')',
+      '[ordinary link](' + url + ')',
+      '`![code](' + url + ')`',
+      '![[' + path + '|200]]',
+      '![[' + path + ']]',
+      '![failed](' + other + ')',
+    ].join('\n');
+    expect(rewriteImageLinks(md, new Map([[url, path]]))).toBe(expected);
+  });
+
+  it('does not take wiki-like strings from ordinary link titles or reference definitions', () => {
+    const md = [
+      '[link](https://example.invalid/page "![[' + other + ']]")',
+      '',
+      '[reference]: https://example.invalid/page "![[' + other + ']]"',
+      '',
+      '[reference]',
+      '',
+      '![actual](' + url + ')',
+    ].join('\n');
+    expect(collectRemoteImages(md)).toEqual([url]);
+  });
+
+  it('collects titled and angle destinations and balanced parentheses without losing URL suffixes', () => {
+    const paren = 'https://example.invalid/my(picture).png';
+    const md = '![`alt`](' + url + ' "title") ![angle](<' + other + '>) ![p](' + paren + ')';
+    expect(collectRemoteImages(md)).toEqual([url, other, paren]);
+    expect(rewriteImageLinks(md, new Map([[paren, 'assets/p.png']]))).toContain(
+      '![p](assets/p.png)',
+    );
+  });
+});
+
 describe('localFileName', () => {
   it('keeps a sanitized basename with extension and adds a stable hash', () => {
     const a = localFileName('https://host/files/my picture.PNG?sig=1');

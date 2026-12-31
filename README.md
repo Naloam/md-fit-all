@@ -93,6 +93,8 @@ mdfit rules list
 mdfit config set defaultTo obsidian
 ```
 
+With `--download-images`, only literal remote image destinations are downloaded and rewritten (including Obsidian embeds with aliases/sizes). Ordinary links, code and math examples are left unchanged; reference-style or nonliteral destinations are not rewritten.
+
 ## Global hotkey & daemon (Windows)
 
 Install [AutoHotkey v2](https://www.autohotkey.com/), then double-click

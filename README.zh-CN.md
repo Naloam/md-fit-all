@@ -91,6 +91,8 @@ mdfit rules list
 mdfit config set defaultTo obsidian
 ```
 
+`--download-images` 仅下载和改写字面远程图片地址（包含 Obsidian 带别名或尺寸的嵌入）。普通链接、代码和公式示例保持不变；引用式或非字面地址不改写。
+
 ## 全局热键与常驻服务（Windows）
 
 安装 [AutoHotkey v2](https://www.autohotkey.com/)，双击

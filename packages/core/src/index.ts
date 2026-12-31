@@ -31,3 +31,4 @@ export { convert, convertDetailed } from './convert.js';
 export { detect } from './detect.js';
 export { protectedTransform, walkSegments } from './pipeline/protected.js';
 export { htmlToMarkdown } from './rules/html-input.js';
+export { findRemoteImageReferences, type RemoteImageReference } from './image-references.js';
