@@ -140,6 +140,26 @@ describe('mdfit serve daemon', () => {
     },
   );
 
+  it.each([
+    { rules: { stripArtifacts: 'false' } },
+    { profile: { citations: 'typo' } },
+    { rules: null },
+  ])('rejects invalid rules on conversion and clipboard before any I/O: %j', async (options) => {
+    fake.text = 'Copy code';
+    const before = [fake.reads, fake.writes];
+    for (const route of ['convert', 'clip']) {
+      const res = await fetch(`${base}/${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ markdown: fake.text, ...options }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toHaveProperty('error');
+    }
+    expect([fake.reads, fake.writes]).toEqual(before);
+    expect(fake.text).toBe('Copy code');
+  });
+
   it('accepts local JSON with an explicit charset and matching loopback origin', async () => {
     fake.text = '### Fixture';
     const before = [fake.reads, fake.writes];

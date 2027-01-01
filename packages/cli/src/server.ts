@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { convertDetailed } from 'mdfit-core';
+import { assertRuleConfig, convertDetailed } from 'mdfit-core';
 import type { ConvertOptions, RuleConfig, SourceFlavor, TargetFlavor } from 'mdfit-core';
 import type { ClipboardAdapter } from './clipboard/index.js';
 import { diffStats } from './diff.js';
@@ -42,6 +42,17 @@ function sendJson(res: import('node:http').ServerResponse, status: number, body:
   res.end(payload);
 }
 
+function validateRuleLayers(body: ClipBody, res: import('node:http').ServerResponse): boolean {
+  try {
+    if (body.rules !== undefined) assertRuleConfig(body.rules, 'rules');
+    if (body.profile !== undefined) assertRuleConfig(body.profile, 'profile');
+    return true;
+  } catch (err) {
+    sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    return false;
+  }
+}
+
 export function buildServer(deps: ServeDeps): Server {
   return createServer(async (req, res) => {
     const url = (req.url ?? '/').split('?')[0];
@@ -57,6 +68,7 @@ export function buildServer(deps: ServeDeps): Server {
           sendJson(res, 400, { error: 'markdown (string) is required' });
           return;
         }
+        if (!validateRuleLayers(body, res)) return;
         const result = convertDetailed(body.markdown, {
           from: body.from ?? 'auto',
           to: body.to ?? 'obsidian',
@@ -99,6 +111,7 @@ export function buildServer(deps: ServeDeps): Server {
           sendJson(res, 400, { error: 'a valid JSON object is required' });
           return;
         }
+        if (!validateRuleLayers(body, res)) return;
         const input = await deps.clipboard.readText();
         if (input.trim().length === 0) {
           sendJson(res, 400, { error: 'clipboard is empty' });

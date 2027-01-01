@@ -20,6 +20,7 @@ export {
   listSourceNames,
   listTargetNames,
   resolveRules,
+  assertRuleConfig,
 } from './profiles/index.js';
 
 // Rule registries (for CLI introspection / docs)

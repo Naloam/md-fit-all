@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { convertDetailed, BASE_RULES } from 'mdfit-core';
+import { convertDetailed, assertRuleConfig } from 'mdfit-core';
 import type { RuleConfig, SourceFlavor, TargetFlavor } from 'mdfit-core';
 import { parseRuleOverrides } from '../rule-override.js';
 import { renderDiff } from '../diff.js';
@@ -8,14 +8,9 @@ import { loadConfig } from '../config.js';
 import { collectRemoteImages, downloadImages, rewriteImageLinks } from '../images.js';
 
 export function loadProfileFile(path: string): Partial<RuleConfig> {
-  const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-  const valid = new Set(Object.keys(BASE_RULES));
-  for (const key of Object.keys(raw)) {
-    if (!valid.has(key)) {
-      throw new Error(`profile "${path}": unknown rule key "${key}"`);
-    }
-  }
-  return raw as Partial<RuleConfig>;
+  const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  assertRuleConfig(raw, `profile "${path}"`);
+  return raw;
 }
 
 function readStdin(): Promise<string> {
