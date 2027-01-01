@@ -20,3 +20,25 @@ describe('callouts rule', () => {
     expect(out).toContain('[!note] 标题');
   });
 });
+
+describe('callout title/body boundaries', () => {
+  const convertQuote = (md: string): string => convert(md, { from: 'generic', to: 'github' });
+
+  it.each([
+    ['> [!note]\n> `code`', '> **Note**\n> `code`\n'],
+    ['> [!tip] Read\n> **body**', '> **Read**\n> **body**\n'],
+    ['> [!note]\n> [body](https://example.com)', '> **Note**\n> [body](https://example.com)\n'],
+    ['> [!note] `Title`\n> `body`', '> **`Title`**\n> `body`\n'],
+    ['> [!note] **Title** and `code`\n> text', '> **Title and `code`**\n> text\n'],
+    ['> [!tip]+ [Title](https://example.com)\n> body', '> **[Title](https://example.com)**\n> body\n'],
+    ['> [!note]  \n> [body](https://example.com)', '> **Note**\\\n> [body](https://example.com)\n'],
+    ['> [!warning]- Title\n>\n> - one\n> - two', '> **Title**\n>\n> - one\n> - two\n'],
+    ['> > [!tip]\n> > `nested`', '> > **Tip**\n> > `nested`\n'],
+    ['> [!note]\r\n> **body**', '> **Note**\r\n> **body**\n'],
+    ['> [!note] [**Bold** link](https://example.com) and *em*\n> `body`', '> **[Bold link](https://example.com) and *em***\n> `body`\n'],
+    ['> [!note] **Title**  \n> `body`', '> **Title**\\\n> `body`\n'],
+    ['> [!note] $x^2$\n> $y$', '> **$x^2$**\n> $y$\n'],
+  ])('preserves title and body for %s', (input, expected) => {
+    expect(convertQuote(input)).toBe(expected);
+  });
+});
