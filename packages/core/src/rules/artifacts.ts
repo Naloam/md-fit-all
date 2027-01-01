@@ -9,7 +9,7 @@ const COPY_CODE_LINE_RE = /^[ \t]*(?:Copy code|复制代码)[ \t]*$/gm;
 
 /**
  * stripArtifacts: remove copy-paste junk that no editor wants.
- * Runs through protectedTransform so code content is never touched.
+ * Runs through protectedTransform so code, math and semantic hard breaks stay intact.
  */
 export const artifactsRule: PreRule = {
   name: 'stripArtifacts',
@@ -34,5 +34,5 @@ export const artifactsRule: PreRule = {
       // 3+ consecutive newlines (blank line runs) → a single blank line.
       out = out.replace(/\n{3,}/g, '\n\n');
       return out;
-    }),
+    }, { hardBreaks: true }),
 };

@@ -58,14 +58,14 @@ export function convert(input: string, opts: ConvertOptions): string {
 }
 
 /**
- * Single trailing newline, no trailing spaces. For wiki/callout targets, undo
+ * Single trailing newline, no unnecessary trailing spaces. For wiki/callout targets, undo
  * the serializer's escaping of `[[` and `[!` so Obsidian still sees real
  * wikilinks and callout markers.
  */
 function finalize(md: string, rules: ConvertResult['rules']): string {
   // Trailing-space hygiene runs on unprotected text only: fenced code, inline
-  // code and $$ math must stay byte-identical (the protectedTransform contract).
-  let out = protectedTransform(md, (text) => text.replace(/[ \t]+\n/g, '\n')).trimEnd() + '\n';
+  // code, math and hard-break markers must not be stripped as whitespace.
+  let out = protectedTransform(md, (text) => text.replace(/[ \t]+\n/g, '\n'), { hardBreaks: true }).trimEnd() + '\n';
   if (rules.wikilinks === 'wiki' || rules.calloutize) {
     // Undo only serializer escapes within parsed text nodes. Global replacement
     // corrupts literal backslashes in code and math, including multi-backtick

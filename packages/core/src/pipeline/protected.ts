@@ -12,10 +12,13 @@ import { visit } from 'unist-util-visit';
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
-function protectedRanges(md: string): Array<{ start: number; end: number }> {
+interface ProtectionOptions { hardBreaks?: boolean }
+
+function protectedRanges(md: string, options: ProtectionOptions): Array<{ start: number; end: number }> {
   const ranges: Array<{ start: number; end: number }> = [];
   visit(parser.parse(md), (node) => {
-    if (!['code', 'inlineCode', 'math', 'inlineMath'].includes(node.type)) return;
+    if (!['code', 'inlineCode', 'math', 'inlineMath'].includes(node.type) &&
+        !(options.hardBreaks && node.type === 'break')) return;
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     if (start !== undefined && end !== undefined && end > start) {
@@ -29,9 +32,14 @@ interface SegmentRange { start: number; end: number }
 
 /**
  * Apply fn to non-protected parts, preserving code and math source bytes.
+ * Whitespace cleanup can also preserve parsed hard-break source ranges.
  */
-export function protectedTransform(md: string, fn: (text: string, range: SegmentRange) => string): string {
-  return walkSegments(md, (segment, protected_, range) => protected_ ? segment : fn(segment, range));
+export function protectedTransform(
+  md: string,
+  fn: (text: string, range: SegmentRange) => string,
+  options: ProtectionOptions = {},
+): string {
+  return walkSegments(md, (segment, protected_, range) => protected_ ? segment : fn(segment, range), options);
 }
 
 /**
@@ -40,10 +48,11 @@ export function protectedTransform(md: string, fn: (text: string, range: Segment
 export function walkSegments(
   md: string,
   fn: (segment: string, protected_: boolean, range: SegmentRange) => string,
+  options: ProtectionOptions = {},
 ): string {
   let out = '';
   let last = 0;
-  for (const { start, end } of protectedRanges(md)) {
+  for (const { start, end } of protectedRanges(md, options)) {
     out += fn(md.slice(last, start), false, { start: last, end: start });
     out += fn(md.slice(start, end), true, { start, end });
     last = end;

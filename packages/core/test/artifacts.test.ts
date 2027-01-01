@@ -11,8 +11,13 @@ describe('stripArtifacts rule', () => {
   });
 
   it('strips trailing whitespace per line', () => {
-    const md = 'line one   \nline two\t';
+    const md = 'line one \nline two\t';
     expect(artifactsRule.apply(md, rules)).toBe('line one\nline two');
+  });
+
+  it('retains semantic hard breaks while stripping ordinary trailing spaces', () => {
+    const md = 'hard  \r\nsoft \r\nnext   \n\nend\t';
+    expect(artifactsRule.apply(md, rules)).toBe('hard  \r\nsoft\r\nnext\n\nend');
   });
 
   it('removes zero-width characters in text but not in code', () => {
