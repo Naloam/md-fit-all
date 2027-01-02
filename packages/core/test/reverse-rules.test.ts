@@ -90,3 +90,63 @@ describe('table alignment', () => {
     expect(widths.size).toBe(1);
   });
 });
+
+describe('wikiLinkify representability boundaries', () => {
+  const obsidian = (md: string) => convert(md, { from: 'generic', to: 'obsidian' });
+  it.each([
+    '[note](note.md "hover text")',
+    '[](note.md)',
+    '[note](note.md#)',
+    '[note](note%3Fname.md)',
+    '[note](note%2523name.md)',
+    '[note](note%zz.md)',
+    '[note](%20note.md)',
+    '[note](%2Fabsolute/note.md)',
+    '[note](note.md#heading%5Dextra)',
+    '![image](image.png "hover text")',
+    '[note](a%23b.md)',
+    '[note](a%7Cb.md)',
+    '[note](a%5Db.md)',
+    '[note](a%0Ab.md)',
+    '[note](note.md#heading%23extra)',
+    '[note](note.md#heading%7Cextra)',
+    '[a|b](note.md)',
+    '[a\\]b](note.md)',
+    '[note](/absolute/note.md)',
+    '[note](%68ttps%3A%2F%2Fexample.com/note.md)',
+    '[note](dir%2Fnote.md)',
+    '[note](query?file.md)',
+    '![alt](image.png?size=2)',
+    '![alt](image%23name.png)',
+    '[![badge](badge.svg)](https://example.com)',
+    '[![badge](badge.svg)][repo]\n\n[repo]: https://example.com',
+  ])('keeps Markdown when wiki syntax cannot represent %s', (source) => {
+    const result = obsidian(source);
+    expect(result).not.toContain('[[');
+    // The original Markdown construct must remain, not disappear.
+    const baseline = convert(source, {
+      from: 'generic',
+      to: 'obsidian',
+      rules: { wikiLinkify: false },
+    });
+    expect(result).toBe(baseline);
+  });
+
+  it('preserves the dotted filename when round-tripping to Markdown', () => {
+    const result = obsidian('[release](release.v1.md)');
+    expect(result).toContain('[[release.v1.md|release]]');
+    expect(convert(result, { from: 'generic', to: 'github' })).toContain(
+      '[release](release.v1.md)',
+    );
+    const upper = obsidian('[note](note.MD)');
+    expect(upper).toContain('[[note.MD|note]]');
+    expect(convert(upper, { from: 'generic', to: 'github' })).toContain('[note](note.MD)');
+  });
+
+  it('still converts ordinary note paths, fragments and standalone images', () => {
+    expect(obsidian('[alias](folder/my%20note.md#heading%20one)')).toContain(
+      '[[folder/my note#heading one|alias]]',
+    );
+    expect(obsidian('![diagram](folder/my%20image.png)')).toContain('![[folder/my image.png]]');
+  });
+});
